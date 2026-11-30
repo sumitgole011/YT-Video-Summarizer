@@ -1,6 +1,7 @@
 from threading import Lock
 
 from flask import Flask, request, jsonify
+from werkzeug.exceptions import RequestEntityTooLarge
 
 
 def chunk_merge(docs):
@@ -74,22 +75,30 @@ def get_chain():
 # Flask API
 # ------------------------------
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+MAX_QUESTION_LENGTH = 4000
 
 @app.route("/ask", methods=["POST"])
 def ask():
-    data = request.get_json(silent=True)
+    try:
+        data = request.get_json(silent=True)
+    except RequestEntityTooLarge:
+        return jsonify({"error": "The request body must be 64 KiB or smaller."}), 413
     if not isinstance(data, dict):
         return jsonify({"error": "A JSON object is required."}), 400
     question = data.get("question")
     if not isinstance(question, str) or not question.strip():
         return jsonify({"error": "A non-empty question is required."}), 400
+    question = question.strip()
+    if len(question) > MAX_QUESTION_LENGTH:
+        return jsonify({"error": f"The question must be {MAX_QUESTION_LENGTH} characters or fewer."}), 400
     try:
         chain = get_chain()
     except Exception as error:
         app.logger.warning("YouTube Q&A pipeline initialization failed (%s)", type(error).__name__)
         return jsonify({"error": "The transcript and model are temporarily unavailable."}), 503
     try:
-        answer = chain.invoke(question.strip())
+        answer = chain.invoke(question)
     except Exception as error:
         app.logger.warning("YouTube Q&A pipeline could not answer (%s)", type(error).__name__)
         return jsonify({"error": "The model could not answer this question right now."}), 502

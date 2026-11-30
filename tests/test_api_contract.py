@@ -29,6 +29,17 @@ class ApiContractTests(unittest.TestCase):
                 self.assertEqual(client.post("/ask", json=body).status_code, 400)
             build.assert_not_called()
 
+    def test_oversized_requests_do_not_initialize_the_pipeline(self):
+        client = ragbot.app.test_client()
+        with patch.object(ragbot, "build_chain") as build:
+            too_long = client.post("/ask", json={"question": "x" * (ragbot.MAX_QUESTION_LENGTH + 1)})
+            self.assertEqual(too_long.status_code, 400)
+            self.assertIn("characters or fewer", too_long.json["error"])
+            too_large = client.post("/ask", json={"question": "x" * (64 * 1024)})
+            self.assertEqual(too_large.status_code, 413)
+            self.assertIn("64 KiB", too_large.json["error"])
+            build.assert_not_called()
+
     def test_valid_requests_reuse_pipeline_and_trim_questions(self):
         chain = Mock()
         chain.invoke.return_value = "Answer"

@@ -235,7 +235,9 @@ The response shown above illustrates the JSON structure; the actual answer depen
 
 ### Input validation and runtime notes
 
-The `/ask` endpoint expects a JSON object with a non-empty string `question`. Missing or invalid payloads return HTTP 400. The Flask development server runs with debugging disabled; **do not use it as a production WSGI server**. The transcript and embeddings are initialized on startup, so failures in transcript availability, package compatibility, or model credentials can prevent the API from starting. These changes have not been validated by a live end-to-end run.
+The `/ask` endpoint accepts a JSON object with a non-empty string `question`. Questions may contain up to 4,000 characters after trimming. Invalid questions return HTTP 400, and request bodies over 64 KiB return HTTP 413.
+
+The Flask development server runs with debugging disabled. Use a production WSGI server for deployment. The first valid request initializes the transcript and embedding pipeline, which later requests reuse. A setup failure returns HTTP 503 and can be retried by a later request. The automated checks exercise the Flask API with a mocked pipeline.
 
 ## 🧠 Key Concepts Demonstrated
 
