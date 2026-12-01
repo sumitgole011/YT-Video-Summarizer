@@ -1,7 +1,7 @@
 flask
 youtube-transcript-api
-langchain
-langchain-community
+langchain-chroma
+langchain-text-splitters
 langchain-core
 langchain-huggingface
 chromadb

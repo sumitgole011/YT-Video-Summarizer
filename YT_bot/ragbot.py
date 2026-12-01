@@ -10,13 +10,12 @@ def chunk_merge(docs):
 
 def build_chain():
     from youtube_transcript_api import YouTubeTranscriptApi
-    from langchain.text_splitter import RecursiveCharacterTextSplitter
-    from langchain.vectorstores import Chroma
-    from langchain_community.embeddings import HuggingFaceEmbeddings
-    from langchain.prompts import PromptTemplate
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+    from langchain_chroma import Chroma
+    from langchain_core.prompts import PromptTemplate
     from langchain_core.output_parsers import StrOutputParser
-    from langchain_huggingface import HuggingFaceEndpoint, ChatHuggingFace
-    from langchain_core.runnables import RunnableParallel , RunnableLambda , RunnablePassthrough
+    from langchain_huggingface import ChatHuggingFace, HuggingFaceEmbeddings, HuggingFaceEndpoint
+    from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
     from dotenv import load_dotenv
 
     load_dotenv()
