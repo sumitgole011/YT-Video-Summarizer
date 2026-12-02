@@ -22,7 +22,9 @@ def build_chain():
     video_id = "F0GQ0l2NfHA"
     ytt_api = YouTubeTranscriptApi()
     transcript = ytt_api.fetch(video_id)
-    full_text = " ".join([entry.text for entry in transcript])
+    full_text = " ".join(entry.text for entry in transcript).strip()
+    if not full_text:
+        raise ValueError("The video transcript contains no text.")
 
     splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
     chunks = splitter.create_documents(splitter.split_text(full_text))

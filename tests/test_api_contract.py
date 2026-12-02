@@ -1,8 +1,12 @@
 """Source and offline Flask checks for the YouTube Q&A API."""
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+
+from langchain_core.embeddings import Embeddings
+from langchain_core.runnables import RunnableLambda
 
 from YT_bot import ragbot
 
@@ -87,6 +91,34 @@ class ApiContractTests(unittest.TestCase):
             self.assertEqual(retry.status_code, 200)
             self.assertEqual(retry.json, {"answer": "Answer"})
             build.assert_not_called()
+
+    def test_pipeline_builds_and_uses_indexed_transcript(self):
+        class LocalEmbeddings(Embeddings):
+            def embed_documents(self, texts):
+                return [[1.0, 0.0] for _ in texts]
+
+            def embed_query(self, text):
+                return [1.0, 0.0]
+
+        def respond(prompt):
+            self.assertIn("Transcript sample about indexing.", prompt.to_string())
+            self.assertIn("What is covered?", prompt.to_string())
+            return "Indexing"
+
+        with patch("youtube_transcript_api.YouTubeTranscriptApi.fetch", return_value=[
+            SimpleNamespace(text="Transcript sample about indexing."),
+        ]), patch("langchain_huggingface.HuggingFaceEmbeddings", return_value=LocalEmbeddings()), patch(
+            "langchain_huggingface.HuggingFaceEndpoint"
+        ), patch("langchain_huggingface.ChatHuggingFace", return_value=RunnableLambda(respond)):
+            self.assertEqual(ragbot.build_chain().invoke("What is covered?"), "Indexing")
+
+    def test_blank_transcript_stops_before_embedding_setup(self):
+        with patch("youtube_transcript_api.YouTubeTranscriptApi.fetch", return_value=[
+            SimpleNamespace(text=" 	 "),
+        ]), patch("langchain_huggingface.HuggingFaceEmbeddings") as embeddings:
+            with self.assertRaisesRegex(ValueError, "transcript contains no text"):
+                ragbot.build_chain()
+            embeddings.assert_not_called()
 
     def test_debug_disabled(self):
         self.assertIn("debug=False", self.source)
