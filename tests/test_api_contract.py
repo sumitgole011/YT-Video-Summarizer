@@ -101,16 +101,23 @@ class ApiContractTests(unittest.TestCase):
                 return [1.0, 0.0]
 
         def respond(prompt):
-            self.assertIn("Transcript sample about indexing.", prompt.to_string())
             self.assertIn("What is covered?", prompt.to_string())
-            return "Indexing"
+            return prompt.to_string()
 
-        with patch("youtube_transcript_api.YouTubeTranscriptApi.fetch", return_value=[
-            SimpleNamespace(text="Transcript sample about indexing."),
+        with patch("youtube_transcript_api.YouTubeTranscriptApi.fetch", side_effect=[
+            [SimpleNamespace(text="Transcript sample about indexing.")],
+            [SimpleNamespace(text="Transcript sample about indexing updates.")],
         ]), patch("langchain_huggingface.HuggingFaceEmbeddings", return_value=LocalEmbeddings()), patch(
             "langchain_huggingface.HuggingFaceEndpoint"
         ), patch("langchain_huggingface.ChatHuggingFace", return_value=RunnableLambda(respond)):
-            self.assertEqual(ragbot.build_chain().invoke("What is covered?"), "Indexing")
+            original = ragbot.build_chain()
+            rebuilt = ragbot.build_chain()
+            original_context = original.invoke("What is covered?")
+            rebuilt_context = rebuilt.invoke("What is covered?")
+            self.assertIn("Transcript sample about indexing.", original_context)
+            self.assertNotIn("Transcript sample about indexing updates.", original_context)
+            self.assertIn("Transcript sample about indexing updates.", rebuilt_context)
+            self.assertNotIn("Transcript sample about indexing.", rebuilt_context)
 
     def test_blank_transcript_stops_before_embedding_setup(self):
         with patch("youtube_transcript_api.YouTubeTranscriptApi.fetch", return_value=[

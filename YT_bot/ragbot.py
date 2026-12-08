@@ -1,4 +1,5 @@
 from threading import Lock
+from uuid import uuid4
 
 from flask import Flask, request, jsonify
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -29,10 +30,13 @@ def build_chain():
     splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
     chunks = splitter.create_documents(splitter.split_text(full_text))
 
+    llm = HuggingFaceEndpoint(repo_id="meta-llama/Llama-3.1-8B-Instruct", task='text-generation')
+    model = ChatHuggingFace(llm=llm)
     embedding_model = HuggingFaceEmbeddings()
     vector_store = Chroma.from_documents(
         embedding=embedding_model,
-        documents=chunks
+        documents=chunks,
+        collection_name=f"youtube-{uuid4().hex}",
     )
 
     retriever = vector_store.as_retriever(search_type='mmr', kwargs={'k': 5})
@@ -47,9 +51,6 @@ def build_chain():
                     """,
         input_variables=['context','question']
     )
-
-    llm = HuggingFaceEndpoint(repo_id="meta-llama/Llama-3.1-8B-Instruct", task='text-generation')
-    model = ChatHuggingFace(llm=llm)
 
     parallel = RunnableParallel({
         'context': retriever | RunnableLambda(chunk_merge),
