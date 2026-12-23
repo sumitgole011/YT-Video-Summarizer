@@ -8,7 +8,7 @@
 
 **Architecture:** YouTube transcript → chunking → embeddings → vector index → relevant context retrieval → LLM response → Flask API.
 
-**Current scope:** Transcript-based question answering. A dedicated automatic summary endpoint and polished interactive frontend are **not yet implemented**, as noted below.
+**Current scope:** Paste any YouTube URL or video ID to get a transcript summary (`POST /summarize`) or ask questions about that video (`POST /ask`), from a small web frontend or the JSON API. `GET /health` is a liveness check.
 
 **Limitations to test:** Videos without accessible transcripts, multilingual transcripts, long-video processing, embedding quality and unsupported claims in generated answers.
 
@@ -35,7 +35,7 @@ When a question is submitted, the system retrieves relevant transcript sections 
 
 A Flask REST API provides an endpoint for submitting questions and receiving answers in JSON format.
 
-> **Current implementation:** The application currently supports transcript-based question answering. A dedicated video-summary endpoint and interactive frontend are potential future enhancements.
+> **Current implementation:** Summarization (map-reduce over long transcripts), transcript-based question answering, a minimal web frontend at `/`, and a `/health` endpoint. Videos are chosen per request by URL or ID; pipelines are cached per video.
 
 ## ✨ Key Features
 
@@ -46,7 +46,8 @@ A Flask REST API provides an endpoint for submitting questions and receiving ans
 - 🔎 **Semantic Retrieval:** Uses Maximum Marginal Relevance (MMR) to retrieve relevant transcript passages.
 - 🤖 **LLM Integration:** Uses Llama 3.1 8B Instruct through the Hugging Face endpoint integration.
 - 🔗 **RAG Pipeline:** Connects document retrieval, prompt construction, language-model inference, and output parsing.
-- 🌐 **Flask REST API:** Exposes a `/ask` endpoint for question answering.
+- 🌐 **Flask REST API + frontend:** `/summarize`, `/ask` and `/health` endpoints, plus a small web page at `/`.
+- 🔗 **Any video per request:** Accepts watch/shorts/embed/live/`youtu.be` URLs or a bare 11-character video ID.
 - 📚 **Context-Grounded Responses:** Instructs the language model to answer using the retrieved transcript context.
 
 ## 🛠️ Technology Stack
@@ -67,7 +68,7 @@ A Flask REST API provides an endpoint for submitting questions and receiving ans
 
 The application follows a retrieval-augmented question-answering workflow.
 
-1. **Transcript Extraction:** Fetches the transcript of the configured YouTube video.
+1. **Transcript Extraction:** Fetches the transcript of the video named in the request (URL or ID).
 2. **Text Preprocessing:** Splits the transcript into chunks of approximately 1,000 characters with 200 characters of overlap.
 3. **Embedding Generation:** Converts the transcript chunks into vector embeddings.
 4. **Vector Storage:** Stores the embedded documents in ChromaDB.
@@ -115,10 +116,15 @@ Answer Returned by Flask API
 YT-Video-summarizer/
 │
 ├── README.md
+├── .env.example
+├── tests/
+│   └── test_api_contract.py   # offline, mocked transcript + model
 │
 └── YT_bot/
     ├── ragbot.py
-    └── requirements_ragbot.txt
+    ├── requirements_ragbot.txt
+    └── templates/
+        └── index.html
 ```
 
 ## ⚙️ Installation & Setup
@@ -161,27 +167,21 @@ pip install -r YT_bot/requirements_ragbot.txt
 
 ### Step 4: Configure your Hugging Face token
 
-Create a `.env` file in the project root:
+Copy the example and fill in your own token:
+
+```bash
+cp .env.example .env
+```
 
 ```env
 HUGGINGFACEHUB_API_TOKEN=your_huggingface_token
 ```
 
-Replace the placeholder with your own token and verify that it is recognized by the installed Hugging Face integration.
+Optional: `HUGGINGFACE_MODEL_ID` overrides the model, and `YOUTUBE_VIDEO_ID` sets the default video for `/ask` requests that do not name one.
 
 **Security:** Never upload your actual API token or other credentials to GitHub.
 
-### Step 5: Configure the YouTube video
-
-Open `YT_bot/ragbot.py` and update the video ID configured in the source:
-
-```python
-video_id = "YOUR_YOUTUBE_VIDEO_ID"
-```
-
-Use a video with an accessible transcript. The current implementation configures the video ID directly in the source code rather than receiving it dynamically through an API request.
-
-### Step 6: Run the application
+### Step 5: Run the application
 
 From the repository root, execute:
 
@@ -189,9 +189,25 @@ From the repository root, execute:
 python YT_bot/ragbot.py
 ```
 
-The Flask API starts on port `5000`.
+The Flask app starts on port `5000`. Open `http://127.0.0.1:5000/` for the web frontend, or use the API below. Use videos with an accessible transcript.
 
 ## 🔌 API Documentation
+
+### Health check
+
+`GET /health` returns `{"status": "ok"}` without building any pipeline.
+
+### Summarize a video
+
+**Endpoint:** `POST /summarize`
+
+```bash
+curl -X POST http://127.0.0.1:5000/summarize \
+  -H "Content-Type: application/json" \
+  -d '{"video_url":"https://www.youtube.com/watch?v=F0GQ0l2NfHA"}'
+```
+
+`video_url` accepts watch/shorts/embed/live/`youtu.be` URLs; `video_id` accepts a bare 11-character ID. Response: `{"video_id": "...", "summary": "..."}`. Long transcripts are summarized section by section, then combined.
 
 ### Ask a question about the video
 
@@ -211,9 +227,12 @@ Content-Type: application/json
 
 ```json
 {
-  "question": "What are the main concepts explained in this video?"
+  "question": "What are the main concepts explained in this video?",
+  "video_url": "https://youtu.be/F0GQ0l2NfHA"
 }
 ```
+
+`video_url`/`video_id` is optional for `/ask`; without it the `YOUTUBE_VIDEO_ID` default (or the built-in demo video) is used.
 
 **Example using cURL:**
 
@@ -227,6 +246,7 @@ curl -X POST http://127.0.0.1:5000/ask \
 
 ```json
 {
+  "video_id": "F0GQ0l2NfHA",
   "answer": "The generated answer based on the retrieved transcript context."
 }
 ```
@@ -235,9 +255,17 @@ The response shown above illustrates the JSON structure; the actual answer depen
 
 ### Input validation and runtime notes
 
-The `/ask` endpoint accepts a JSON object with a non-empty string `question`. Questions may contain up to 4,000 characters after trimming. Invalid questions return HTTP 400, and request bodies over 64 KiB return HTTP 413.
+The `/ask` endpoint accepts a JSON object with a non-empty string `question` (up to 4,000 characters after trimming) and an optional `video_url`/`video_id`; `/summarize` requires a valid `video_url`/`video_id`. Invalid input returns HTTP 400, request bodies over 64 KiB return HTTP 413, an empty transcript returns HTTP 422 on `/summarize`, and transcript/model failures return HTTP 502/503 without provider details.
 
-The Flask development server runs with debugging disabled. Use a production WSGI server for deployment. The first valid request initializes the transcript and embedding pipeline, which later requests reuse. A setup failure returns HTTP 503 and can be retried by a later request. The automated checks exercise the Flask API with a mocked pipeline.
+The Flask development server runs with debugging disabled. Use a production WSGI server for deployment. The first valid request for a video builds its transcript index/summary, which later requests for the same video reuse (bounded in-memory cache). A setup failure returns HTTP 503 and can be retried by a later request.
+
+### Offline tests (no token or network)
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests mock transcript fetching and the model, and cover URL/ID parsing, `/health`, the frontend, `/summarize` (including long-transcript map-reduce) and `/ask` validation/caching/errors.
 
 ## 🧠 Key Concepts Demonstrated
 
@@ -253,20 +281,14 @@ The Flask development server runs with debugging disabled. Use a production WSGI
 
 ## 🔮 Future Enhancements
 
-- Accept YouTube URLs or video IDs directly through the API.
-- Add a dedicated endpoint for generating concise video summaries.
-- Develop a Streamlit or web-based chat interface.
-- Cache transcript embeddings to reduce repeated processing.
+- Persist transcript embeddings across restarts (today the cache is in-memory and bounded).
 - Add transcript citations and timestamps to answers.
-- Implement validation and error handling for unavailable transcripts.
-- Add automated testing, logging, and deployment documentation.
+- Add deployment documentation and a production WSGI setup.
 
 ## ⚠️ Current Limitations
 
-- The YouTube video ID is configured in the source code.
 - The transcript must be accessible through the transcript service.
-- The vector store is built when the application initializes, which can increase startup time.
-- The current API provides question answering rather than a separate summarization endpoint.
+- The first request for a video builds its vector store/summary, so it is slower than cached follow-ups.
 - Answers depend on retrieved context and should be verified when accuracy is important.
 
 ## 👨‍💻 Author

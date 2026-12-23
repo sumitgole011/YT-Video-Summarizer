@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Video Summarizer &amp; Q&amp;A</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; line-height: 1.5; }
+    label { display: block; font-weight: 600; margin-top: 1rem; }
+    input, textarea { box-sizing: border-box; width: 100%; padding: 0.6rem; margin-top: 0.3rem; }
+    button { margin-top: 0.8rem; padding: 0.6rem 1.1rem; cursor: pointer; }
+    button:disabled { cursor: wait; opacity: 0.6; }
+    #result { white-space: pre-wrap; border: 1px solid #ccc; border-radius: 0.5rem; padding: 1rem; margin-top: 1.5rem; min-height: 3rem; }
+    .error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>YouTube Video Summarizer &amp; Q&amp;A</h1>
+  <p>Paste a YouTube URL (or video ID) for a video with an accessible transcript.</p>
+
+  <label for="video">YouTube URL or video ID</label>
+  <input id="video" type="text" placeholder="https://www.youtube.com/watch?v=...">
+  <button id="summarize" type="button">Summarize</button>
+
+  <label for="question">Question about the video</label>
+  <textarea id="question" rows="3" placeholder="What are the main concepts explained?"></textarea>
+  <button id="ask" type="button">Ask</button>
+
+  <div id="result" aria-live="polite">Results will appear here.</div>
+
+  <script>
+    const result = document.getElementById("result");
+    const buttons = [document.getElementById("summarize"), document.getElementById("ask")];
+
+    async function post(path, payload, field) {
+      buttons.forEach((button) => { button.disabled = true; });
+      result.classList.remove("error");
+      result.textContent = "Working — the first request for a video builds its transcript index…";
+      try {
+        const response = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Request failed.");
+        }
+        result.textContent = data[field];
+      } catch (error) {
+        result.classList.add("error");
+        result.textContent = error.message;
+      } finally {
+        buttons.forEach((button) => { button.disabled = false; });
+      }
+    }
+
+    document.getElementById("summarize").addEventListener("click", () => {
+      post("/summarize", { video_url: document.getElementById("video").value }, "summary");
+    });
+    document.getElementById("ask").addEventListener("click", () => {
+      post("/ask", {
+        video_url: document.getElementById("video").value,
+        question: document.getElementById("question").value,
+      }, "answer");
+    });
+  </script>
+</body>
+</html>
