@@ -265,8 +265,15 @@ def _json_body():
 
 
 def _requested_video_id(data, required):
-    raw = data.get("video_url", data.get("video_id", data.get("url")))
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
+    # Clients may send several of these fields with the unused ones blank
+    # or null; the first usable (non-blank) value wins.
+    raw = None
+    for field in ("video_url", "video_id", "url"):
+        value = data.get(field)
+        if value is not None and not (isinstance(value, str) and not value.strip()):
+            raw = value
+            break
+    if raw is None:
         if required:
             return None, (
                 jsonify({"error": "A YouTube video_url or video_id is required."}),

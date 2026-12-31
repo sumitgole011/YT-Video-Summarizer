@@ -197,6 +197,29 @@ class ApiContractTests(unittest.TestCase):
                 )
             fetch.assert_not_called()
 
+    def test_blank_video_fields_do_not_shadow_a_valid_video_id(self):
+        model = Mock()
+        model.invoke.return_value = SimpleNamespace(content="A concise summary.")
+        with patch.object(
+            ragbot, "fetch_transcript", return_value="Transcript text."
+        ) as fetch, patch.object(ragbot, "_build_model", return_value=model):
+            for body in (
+                {"video_url": "", "video_id": VIDEO_ID},
+                {"video_url": None, "video_id": VIDEO_ID},
+                {"video_url": "  ", "url": f"https://youtu.be/{VIDEO_ID}"},
+            ):
+                with self.subTest(body=body):
+                    response = self.client.post("/summarize", json=body)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json["video_id"], VIDEO_ID)
+            fetch.assert_called_once_with(VIDEO_ID)
+            # A non-blank invalid value still errors instead of falling back.
+            invalid = self.client.post(
+                "/summarize",
+                json={"video_url": "https://example.com/x", "video_id": VIDEO_ID},
+            )
+            self.assertEqual(invalid.status_code, 400)
+
     def test_summarize_accepts_url_and_caches_result(self):
         model = Mock()
         model.invoke.return_value = SimpleNamespace(content="A concise summary.")
